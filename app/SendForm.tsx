@@ -405,7 +405,7 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
               {isFileJob ? "Sending file…" : "Converting article…"}
             </div>
             <div className="muted" style={{ fontSize: "0.82rem" }}>
-              {isFileJob ? "Uploading &amp; delivering to Kindle" : "Fetching &amp; generating EPUB"}
+              {isFileJob ? "Uploading & delivering to Kindle" : "Fetching & generating EPUB"}
             </div>
           </div>
         </div>
@@ -698,6 +698,10 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
           >
             {submitting ? "Uploading…" : "Send to Kindle →"}
           </button>
+
+          <p style={{ fontSize: "0.75rem", color: "var(--muted)", margin: 0, textAlign: "center" }}>
+            Max file size: 35 MB
+          </p>
 
           {!connected && (
             <p className="send-helper">
