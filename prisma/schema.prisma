@@ -41,6 +41,7 @@ model Job {
   outputPathOrKey  String?
   failureReason    String?
   guestKindleEmail String?
+  jobType          String    @default("url")
   createdAt        DateTime  @default(now())
   startedAt        DateTime?
   completedAt      DateTime?

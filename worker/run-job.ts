@@ -1,7 +1,8 @@
 import { PrismaClient } from "@prisma/client";
 import { spawn } from "child_process";
 import path from "path";
-import { generateAndSend } from "./epub/node";
+import { generateAndSend, sendFile } from "./epub/node";
+import { unlinkSync } from "fs";
 import { fetchArticle } from "./fetch-article";
 
 const db = new PrismaClient();
@@ -86,9 +87,11 @@ export async function runNextJob(): Promise<boolean> {
   );
 
   try {
-    const pipeline = EPUB_GENERATOR === "calibre"
-      ? runCalibrePipeline(job.sourceUrl, recipients)
-      : runNodePipeline(job.id, job.sourceUrl, recipients);
+    const pipeline = job.jobType === "file"
+      ? runFilePipeline(job.id, job.outputPathOrKey!, job.title ?? job.sourceUrl, recipients)
+      : EPUB_GENERATOR === "calibre"
+        ? runCalibrePipeline(job.sourceUrl, recipients)
+        : runNodePipeline(job.id, job.sourceUrl, recipients);
 
     await Promise.race([pipeline, timeout]);
 
@@ -104,6 +107,19 @@ export async function runNextJob(): Promise<boolean> {
   }
 
   return true;
+}
+
+/**
+ * File pipeline: sends a user-uploaded file directly without conversion.
+ * Cleans up the temp file after delivery.
+ */
+async function runFilePipeline(jobId: string, filePath: string, fileName: string, recipients: string[]): Promise<void> {
+  console.log(`  File pipeline: ${filePath}`);
+  try {
+    await sendFile(filePath, fileName, recipients);
+  } finally {
+    try { unlinkSync(filePath); } catch { /* already gone */ }
+  }
 }
 
 /**

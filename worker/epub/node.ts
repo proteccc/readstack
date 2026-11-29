@@ -18,6 +18,39 @@ import { ErrorCodes } from "../error-codes";
 
 
 /**
+ * Sends an already-converted file (PDF, MOBI, etc.) directly to recipients
+ * without any conversion step.
+ */
+export async function sendFile(
+  filePath: string,
+  fileName: string,
+  recipients: string[]
+): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  const senderEmail = process.env.READSTACK_FROM_EMAIL;
+  if (!apiKey) throw new Error("RESEND_API_KEY must be set.");
+  if (!senderEmail) throw new Error("READSTACK_FROM_EMAIL must be set.");
+
+  const buffer = readFileSync(filePath);
+  const resend = new Resend(apiKey);
+
+  for (const recipient of recipients) {
+    const { error } = await resend.emails.send({
+      from: senderEmail,
+      to: recipient,
+      subject: "Readstack delivery",
+      text: "Sent by Readstack.",
+      attachments: [{ filename: fileName, content: buffer }],
+    });
+    if (error) {
+      console.error(`  Resend error for ${recipient}: ${error.message}`);
+      throw new Error(ErrorCodes.SMTP_ERROR);
+    }
+    console.log(`  Delivered to: ${recipient}`);
+  }
+}
+
+/**
  * Generates an EPUB from the cleaned HTML file at htmlPath and sends it to
  * all recipient addresses. The htmlPath is the absolute path printed by the
  * Java pipeline when run with --html-only.

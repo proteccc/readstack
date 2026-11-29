@@ -1,9 +1,17 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { useJobStatus } from "@/hooks/useJobStatus";
 import { ErrorCodes } from "@/lib/error-codes";
+
+const ALLOWED_EXTS = [".pdf", ".mobi", ".epub", ".azw", ".azw3"];
+const ALLOWED_MIME = ["application/pdf", "application/x-mobipocket-ebook", "application/epub+zip"];
+
+function isAllowedFile(file: File): boolean {
+  const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+  return ALLOWED_EXTS.includes(ext) || ALLOWED_MIME.includes(file.type);
+}
 
 interface RecentJob {
   id: string;
@@ -133,6 +141,11 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
   const [kindleEmail, setKindleEmail] = useState<string | null>(serverKindleEmail ?? null);
   const [submitting, setSubmitting] = useState(false);
   const [platform, setPlatform] = useState<"Desktop" | "Mobile">("Desktop");
+  const [inputMode, setInputMode] = useState<"url" | "file">("url");
+  const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Read Kindle email from localStorage on mount (for returning guests).
   useEffect(() => {
@@ -204,6 +217,28 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
     }
   }
 
+  async function submitFile(file: File, kindle: string) {
+    setSubmitting(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const endpoint = isSignedIn ? "/api/jobs/upload" : "/api/jobs/guest/upload";
+      if (!isSignedIn) form.append("kindleEmail", kindle);
+
+      const res = await fetch(endpoint, { method: "POST", body: form });
+      const data = await res.json();
+      if (!res.ok || !data.jobId) {
+        setStep({ kind: "error", failureReason: null, sourceUrl: file.name });
+        return;
+      }
+      setStep({ kind: "processing", jobId: data.jobId, sourceUrl: file.name });
+    } catch {
+      setStep({ kind: "error", failureReason: null, sourceUrl: file.name });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   function handleSendClick() {
     const trimmed = url.trim();
     if (!trimmed) return;
@@ -213,6 +248,39 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
     }
     submit(trimmed, kindleEmail);
   }
+
+  function handleFileSendClick() {
+    if (!droppedFile) return;
+    if (!kindleEmail) {
+      setStep({ kind: "setup_email" });
+      return;
+    }
+    submitFile(droppedFile, kindleEmail);
+  }
+
+  const handleDrop = useCallback((e: React.DragEvent) => {
+    e.preventDefault();
+    setDragOver(false);
+    const file = e.dataTransfer.files[0];
+    if (!file) return;
+    if (!isAllowedFile(file)) {
+      setFileError("Only PDF, MOBI, EPUB, AZW, and AZW3 files are supported.");
+      return;
+    }
+    setFileError(null);
+    setDroppedFile(file);
+  }, []);
+
+  const handleFileInput = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!isAllowedFile(file)) {
+      setFileError("Only PDF, MOBI, EPUB, AZW, and AZW3 files are supported.");
+      return;
+    }
+    setFileError(null);
+    setDroppedFile(file);
+  }, []);
 
   function handleSetupEmailNext() {
     const trimmed = kindleEmailInput.trim();
@@ -231,6 +299,8 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
   function reset(keepUrl = false) {
     setStep({ kind: "idle" });
     if (!keepUrl) setUrl("");
+    setDroppedFile(null);
+    setFileError(null);
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
@@ -301,21 +371,20 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
   }
 
   if (step.kind === "processing") {
-    const steps: Array<{ label: string; state: "done" | "active" | "pending" }> = [
-      {
-        label: "Fetched article",
-        state: pipelineAnimStep >= 1 ? "done" : "active",
-      },
-      {
-        label: "Generating EPUB…",
-        state:
-          pipelineAnimStep >= 2 ? "done" : pipelineAnimStep === 1 ? "active" : "pending",
-      },
-      {
-        label: "Sending email",
-        state: pipelineAnimStep >= 2 ? "active" : "pending",
-      },
-    ];
+    const isFileJob = !step.sourceUrl.startsWith("http");
+    const steps: Array<{ label: string; state: "done" | "active" | "pending" }> = isFileJob
+      ? [
+          { label: "Uploading file", state: pipelineAnimStep >= 1 ? "done" : "active" },
+          { label: "Sending to Kindle", state: pipelineAnimStep >= 1 ? "active" : "pending" },
+        ]
+      : [
+          { label: "Fetched article", state: pipelineAnimStep >= 1 ? "done" : "active" },
+          {
+            label: "Generating EPUB…",
+            state: pipelineAnimStep >= 2 ? "done" : pipelineAnimStep === 1 ? "active" : "pending",
+          },
+          { label: "Sending email", state: pipelineAnimStep >= 2 ? "active" : "pending" },
+        ];
 
     return (
       <div className="send-card" style={{ paddingTop: 24 }}>
@@ -491,10 +560,10 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
             lineHeight: 1.15,
           }}
         >
-          Any Substack post,<br />on your Kindle.
+          Send anything<br />to your Kindle.
         </h1>
         <p style={{ margin: 0, color: "var(--muted)", fontSize: "1rem" }}>
-          Paste a URL. We&apos;ll convert and send it in seconds.
+          Paste a URL or drop a file. Delivered in seconds.
         </p>
       </div>
 
@@ -503,39 +572,135 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
         style={{
           display: "flex",
           alignItems: "center",
-          justifyContent: "flex-end",
+          justifyContent: "space-between",
+          gap: 8,
         }}
       >
-        <div
-          className={`chip ${connected ? "chip-green" : "chip-amber"}`}
-        >
+        {/* Tab switcher */}
+        <div style={{ display: "flex", gap: 4 }}>
+          {(["url", "file"] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => { setInputMode(mode); setFileError(null); }}
+              style={{
+                fontSize: "0.78rem",
+                padding: "3px 12px",
+                borderRadius: 999,
+                border: "1px solid currentColor",
+                background: inputMode === mode ? "var(--fg, #1a1a1a)" : "transparent",
+                color: inputMode === mode ? "var(--bg, #fff)" : "inherit",
+                cursor: "pointer",
+                opacity: inputMode === mode ? 1 : 0.5,
+                fontWeight: inputMode === mode ? 600 : 400,
+              }}
+            >
+              {mode === "url" ? "URL" : "File"}
+            </button>
+          ))}
+        </div>
+
+        <div className={`chip ${connected ? "chip-green" : "chip-amber"}`}>
           <span className="chip-dot" />
           {connected ? kindleEmail : "Kindle not connected"}
         </div>
       </div>
 
-      <div className="url-row">
-        <input
-          className="url-input"
-          type="url"
-          placeholder="https://substack.com/p/..."
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          onKeyDown={(e) => e.key === "Enter" && handleSendClick()}
-        />
-        <button
-          className="btn-primary"
-          onClick={handleSendClick}
-          disabled={submitting || !url.trim()}
-        >
-          Send to Kindle →
-        </button>
-      </div>
+      {inputMode === "url" ? (
+        <>
+          <div className="url-row">
+            <input
+              className="url-input"
+              type="url"
+              placeholder="https://substack.com/p/..."
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && handleSendClick()}
+            />
+            <button
+              className="btn-primary"
+              onClick={handleSendClick}
+              disabled={submitting || !url.trim()}
+            >
+              Send to Kindle →
+            </button>
+          </div>
+          {!connected && (
+            <p className="send-helper">
+              Tap send to walk through one-time 2-minute setup.
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          {/* Hidden native file input */}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.mobi,.epub,.azw,.azw3"
+            style={{ display: "none" }}
+            onChange={handleFileInput}
+          />
 
-      {!connected && (
-        <p className="send-helper">
-          Tap send to walk through one-time 2-minute setup.
-        </p>
+          {/* Drop zone */}
+          <div
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={handleDrop}
+            style={{
+              border: `2px dashed ${dragOver ? "var(--fg, #1a1a1a)" : "var(--line, #d0d0d0)"}`,
+              borderRadius: 10,
+              padding: "28px 20px",
+              textAlign: "center",
+              cursor: "pointer",
+              background: dragOver ? "var(--surface-hover, rgba(0,0,0,0.04))" : "transparent",
+              transition: "border-color 0.15s, background 0.15s",
+            }}
+          >
+            {droppedFile ? (
+              <div>
+                <div style={{ fontSize: "1.4rem", marginBottom: 6 }}>📄</div>
+                <div style={{ fontWeight: 600, fontSize: "0.95rem", wordBreak: "break-all" }}>
+                  {droppedFile.name}
+                </div>
+                <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 3 }}>
+                  {(droppedFile.size / 1024 / 1024).toFixed(1)} MB · tap to change
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div style={{ fontSize: "1.6rem", marginBottom: 6 }}>⬆︎</div>
+                <div style={{ fontWeight: 600, fontSize: "0.95rem" }}>
+                  Drop a file or tap to browse
+                </div>
+                <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>
+                  PDF, MOBI, EPUB, AZW, AZW3 · max 50 MB
+                </div>
+              </div>
+            )}
+          </div>
+
+          {fileError && (
+            <p style={{ fontSize: "0.82rem", color: "var(--red, #c0392b)", margin: "0" }}>
+              {fileError}
+            </p>
+          )}
+
+          <button
+            className="btn-primary"
+            onClick={handleFileSendClick}
+            disabled={submitting || !droppedFile}
+            style={{ borderRadius: 999 }}
+          >
+            {submitting ? "Uploading…" : "Send to Kindle →"}
+          </button>
+
+          {!connected && (
+            <p className="send-helper">
+              Tap send to walk through one-time 2-minute setup.
+            </p>
+          )}
+        </>
       )}
 
       {recentJobs.length > 0 && (
