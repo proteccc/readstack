@@ -293,7 +293,11 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
     const kindle = step.kindleEmail;
     localStorage.setItem(LS_KEY, kindle);
     setKindleEmail(kindle);
-    submit(url.trim(), kindle);
+    if (inputMode === "file" && droppedFile) {
+      submitFile(droppedFile, kindle);
+    } else {
+      submit(url.trim(), kindle);
+    }
   }
 
   function reset(keepUrl = false) {
@@ -398,10 +402,10 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
           <div>
             <div className="chip chip-amber" style={{ marginBottom: 6 }}>
               <span className="chip-dot" />
-              Converting article…
+              {isFileJob ? "Sending file…" : "Converting article…"}
             </div>
             <div className="muted" style={{ fontSize: "0.82rem" }}>
-              Fetching &amp; generating EPUB
+              {isFileJob ? "Uploading &amp; delivering to Kindle" : "Fetching &amp; generating EPUB"}
             </div>
           </div>
         </div>
@@ -674,7 +678,7 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
                   Drop a file or tap to browse
                 </div>
                 <div style={{ fontSize: "0.8rem", color: "var(--muted)", marginTop: 4 }}>
-                  PDF, MOBI, EPUB, AZW, AZW3 · max 50 MB
+                  PDF, MOBI, EPUB, AZW, AZW3 · max 35 MB
                 </div>
               </div>
             )}

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { writeFileSync, mkdirSync } from "fs";
 import path from "path";
+import { createClient } from "@supabase/supabase-js";
 import { db } from "@/lib/db";
 
-const UPLOAD_DIR = "/tmp/readstack-uploads";
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
+const MAX_FILE_BYTES = 35 * 1024 * 1024;
 const ALLOWED_EXTS = new Set([".pdf", ".mobi", ".epub", ".azw", ".azw3"]);
+const BUCKET = "readstack-uploads";
 
 const WINDOW_MS = 60 * 60 * 1000;
 const MAX_PER_WINDOW = 5;
@@ -28,6 +28,13 @@ function getClientIp(request: NextRequest): string {
   if (!forwarded) return "unknown";
   const ips = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
   return ips[ips.length - 1] ?? "unknown";
+}
+
+function supabaseAdmin() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("Supabase env vars not set.");
+  return createClient(url, key);
 }
 
 export async function POST(request: NextRequest) {
@@ -64,7 +71,7 @@ export async function POST(request: NextRequest) {
   }
 
   if (file.size > MAX_FILE_BYTES) {
-    return NextResponse.json({ ok: false, message: "File must be under 50 MB." }, { status: 400 });
+    return NextResponse.json({ ok: false, message: "File must be under 35 MB." }, { status: 400 });
   }
 
   const job = await db.job.create({
@@ -72,19 +79,30 @@ export async function POST(request: NextRequest) {
       sourceUrl: file.name,
       title: file.name,
       jobType: "file",
-      status: "queued",
+      status: "pending",
       guestKindleEmail: kindleEmail,
     },
   });
 
-  mkdirSync(UPLOAD_DIR, { recursive: true });
-  const savePath = path.join(UPLOAD_DIR, `${job.id}${ext}`);
-  writeFileSync(savePath, Buffer.from(await file.arrayBuffer()));
+  const storagePath = `${job.id}${ext}`;
+  const supabase = supabaseAdmin();
+  const { error } = await supabase.storage
+    .from(BUCKET)
+    .upload(storagePath, await file.arrayBuffer(), {
+      contentType: file.type || "application/octet-stream",
+      upsert: false,
+    });
+
+  if (error) {
+    await db.job.delete({ where: { id: job.id } });
+    console.error("[upload] Supabase storage error:", error.message);
+    return NextResponse.json({ ok: false, message: "Failed to store file. Please try again." }, { status: 500 });
+  }
 
   await db.job.update({
     where: { id: job.id },
-    data: { outputPathOrKey: savePath },
+    data: { outputPathOrKey: storagePath, status: "queued" },
   });
 
-  return NextResponse.json({ ok: true, jobId: job.id, status: job.status }, { status: 201 });
+  return NextResponse.json({ ok: true, jobId: job.id, status: "queued" }, { status: 201 });
 }

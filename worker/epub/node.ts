@@ -22,7 +22,7 @@ import { ErrorCodes } from "../error-codes";
  * without any conversion step.
  */
 export async function sendFile(
-  filePath: string,
+  fileBuffer: Buffer,
   fileName: string,
   recipients: string[]
 ): Promise<void> {
@@ -31,7 +31,7 @@ export async function sendFile(
   if (!apiKey) throw new Error("RESEND_API_KEY must be set.");
   if (!senderEmail) throw new Error("READSTACK_FROM_EMAIL must be set.");
 
-  const buffer = readFileSync(filePath);
+  const buffer = fileBuffer;
   const resend = new Resend(apiKey);
 
   for (const recipient of recipients) {

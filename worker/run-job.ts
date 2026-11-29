@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { spawn } from "child_process";
 import path from "path";
 import { generateAndSend, sendFile } from "./epub/node";
-import { unlinkSync } from "fs";
+import { createClient } from "@supabase/supabase-js";
 import { fetchArticle } from "./fetch-article";
 
 const db = new PrismaClient();
@@ -109,17 +109,35 @@ export async function runNextJob(): Promise<boolean> {
   return true;
 }
 
+const UPLOAD_BUCKET = "readstack-uploads";
+
+function supabaseAdmin() {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set.");
+  return createClient(url, key);
+}
+
 /**
- * File pipeline: sends a user-uploaded file directly without conversion.
- * Cleans up the temp file after delivery.
+ * File pipeline: downloads from Supabase Storage, sends directly, then
+ * deletes the stored object so it doesn't accumulate.
  */
-async function runFilePipeline(jobId: string, filePath: string, fileName: string, recipients: string[]): Promise<void> {
-  console.log(`  File pipeline: ${filePath}`);
-  try {
-    await sendFile(filePath, fileName, recipients);
-  } finally {
-    try { unlinkSync(filePath); } catch { /* already gone */ }
+async function runFilePipeline(jobId: string, storagePath: string, fileName: string, recipients: string[]): Promise<void> {
+  console.log(`  File pipeline: ${storagePath}`);
+  const supabase = supabaseAdmin();
+
+  const { data, error } = await supabase.storage.from(UPLOAD_BUCKET).download(storagePath);
+  if (error || !data) {
+    throw new Error(`Failed to download upload from storage: ${error?.message ?? "no data"}`);
   }
+
+  const buffer = Buffer.from(await data.arrayBuffer());
+  await sendFile(buffer, fileName, recipients);
+
+  // Clean up — fire-and-forget; a leftover object is harmless
+  supabase.storage.from(UPLOAD_BUCKET).remove([storagePath]).catch((e) => {
+    console.warn(`  Could not delete storage object ${storagePath}: ${e}`);
+  });
 }
 
 /**
