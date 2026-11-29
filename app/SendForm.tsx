@@ -714,28 +714,33 @@ export function SendForm({ serverKindleEmail, recentJobs = [], isSignedIn = fals
       {recentJobs.length > 0 && (
         <div className="recent-sends">
           <div className="recent-label">Recent sends</div>
-          {recentJobs.map((job) => (
-            <div className="recent-item" key={job.id}>
-              <span className="recent-title">
-                {job.title ?? job.sourceUrl}
-              </span>
-              <span
-                className={`recent-status ${
-                  job.status === "completed"
-                    ? "sent"
-                    : job.status === "failed"
-                    ? "failed"
-                    : "sending"
-                }`}
-              >
-                {job.status === "completed"
-                  ? "Sent"
-                  : job.status === "failed"
-                  ? "Failed"
-                  : "Sending…"}
-              </span>
-            </div>
-          ))}
+          {recentJobs.map((job) => {
+            const stale = job.status !== "completed" && job.status !== "failed"
+              && Date.now() - new Date(job.createdAt).getTime() > 10 * 60 * 1000;
+            const displayStatus = stale ? "failed" : job.status;
+            return (
+              <div className="recent-item" key={job.id}>
+                <span className="recent-title">
+                  {job.title ?? job.sourceUrl}
+                </span>
+                <span
+                  className={`recent-status ${
+                    displayStatus === "completed"
+                      ? "sent"
+                      : displayStatus === "failed"
+                      ? "failed"
+                      : "sending"
+                  }`}
+                >
+                  {displayStatus === "completed"
+                    ? "Sent"
+                    : displayStatus === "failed"
+                    ? "Failed"
+                    : "Sending…"}
+                </span>
+              </div>
+            );
+          })}
         </div>
       )}
 
