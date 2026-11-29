@@ -4,6 +4,7 @@ import { createClient } from "@supabase/supabase-js";
 import { getCurrentUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 
+
 const MAX_FILE_BYTES = 35 * 1024 * 1024; // 35 MB — Resend limit headroom
 const ALLOWED_EXTS = new Set([".pdf", ".mobi", ".epub", ".azw", ".azw3"]);
 const BUCKET = "readstack-uploads";

@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
     serverActions: {
       bodySizeLimit: "36mb",
     },
+    middlewareClientMaxBodySize: 36 * 1024 * 1024, // 36 MB for file uploads
   },
 };
 
